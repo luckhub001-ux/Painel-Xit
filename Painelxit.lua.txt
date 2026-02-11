@@ -1,0 +1,151 @@
+--[[
+    Script: Central de Combate & Visual (PT-BR) - Versão com Box ESP
+    Compatibilidade: Xenon / Mobile
+    UI: Rayfield Library (Ciano Theme)
+]]
+
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "⚡ Central Xenon | V2.0",
+    LoadingTitle = "Iniciando Sistemas...",
+    LoadingSubtitle = "by Gemini",
+    ConfigurationSaving = { Enabled = false },
+    KeySystem = false 
+})
+
+-- // Variáveis e Serviços //
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local AimbotEnabled, FOVVisible, WallCheck = false, true, true
+local FOVRadius = 100
+local ESPEnabled = false
+local ESPColor = Color3.fromRGB(255, 0, 0) -- Vermelho para Tracers/Box
+
+-- // FOV Circle //
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Thickness = 1
+FOVCircle.Color = Color3.fromRGB(0, 255, 255)
+FOVCircle.Transparency = 0.7
+
+-- // Tabelas de Objetos Visuais //
+local screenElements = {}
+
+local function CreatePlayerESP(player)
+    screenElements[player] = {
+        Tracer = Drawing.new("Line"),
+        Box = Drawing.new("Square"),
+        Tag = Drawing.new("Text")
+    }
+    
+    local e = screenElements[player]
+    -- Config Tracer
+    e.Tracer.Thickness = 1
+    e.Tracer.Color = ESPColor
+    -- Config Box
+    e.Box.Thickness = 1
+    e.Box.Color = ESPColor
+    e.Box.Filled = false
+    -- Config Tag
+    e.Tag.Size = 14
+    e.Tag.Center = true
+    e.Tag.Outline = true
+    e.Tag.Color = Color3.new(1, 1, 1)
+end
+
+-- // Lógica de Visibilidade (Wall Check) //
+local function IsVisible(targetPart)
+    if not WallCheck then return true end
+    local castPoints = {Camera.CFrame.Position, targetPart.Position}
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {LocalPlayer.Character, targetPart.Parent}
+    
+    local unit = (targetPart.Position - Camera.CFrame.Position).Unit
+    local ray = workspace:Raycast(Camera.CFrame.Position, unit * 500, params)
+    return ray == nil
+end
+
+-- // Loop Principal //
+RunService.RenderStepped:Connect(function()
+    FOVCircle.Visible = FOVVisible
+    FOVCircle.Radius = FOVRadius
+    FOVCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+
+    -- Aimbot
+    if AimbotEnabled then
+        local closest = nil
+        local dist = FOVRadius
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
+                local pos, onScreen = Camera:WorldToViewportPoint(p.Character.Head.Position)
+                if onScreen then
+                    local mag = (Vector2.new(pos.X, pos.Y) - FOVCircle.Position).Magnitude
+                    if mag < dist and IsVisible(p.Character.Head) then
+                        dist = mag
+                        closest = p.Character.Head
+                    end
+                end
+            end
+        end
+        if closest then Camera.CFrame = CFrame.new(Camera.CFrame.Position, closest.Position) end
+    end
+
+    -- ESP (Box, Tracer, Tag)
+    for player, obj in pairs(screenElements) do
+        local char = player.Character
+        if ESPEnabled and char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChild("Head") then
+            local hrp = char.HumanoidRootPart
+            local pos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
+            
+            if onScreen then
+                -- Cálculos da Box (Quadrado)
+                local headPos = Camera:WorldToViewportPoint(char.Head.Position + Vector3.new(0, 0.5, 0))
+                local legPos = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3, 0))
+                local height = math.abs(headPos.Y - legPos.Y)
+                local width = height * 0.6
+                
+                obj.Box.Size = Vector2.new(width, height)
+                obj.Box.Position = Vector2.new(pos.X - width/2, pos.Y - height/2)
+                obj.Box.Color = ESPColor
+                obj.Box.Visible = true
+                
+                -- Tracer
+                obj.Tracer.From = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y)
+                obj.Tracer.To = Vector2.new(pos.X, pos.Y + height/2)
+                obj.Tracer.Color = ESPColor
+                obj.Tracer.Visible = true
+                
+                -- Tag
+                obj.Tag.Text = player.Name
+                obj.Tag.Position = Vector2.new(pos.X, pos.Y - height/2 - 15)
+                obj.Tag.Visible = true
+            else
+                obj.Box.Visible = false; obj.Tracer.Visible = false; obj.Tag.Visible = false
+            end
+        else
+            obj.Box.Visible = false; obj.Tracer.Visible = false; obj.Tag.Visible = false
+        end
+    end
+end)
+
+-- Eventos de Player
+Players.PlayerAdded:Connect(CreatePlayerESP)
+for _, p in pairs(Players:GetPlayers()) do if p ~= LocalPlayer then CreatePlayerESP(p) end end
+
+-- // Interface //
+local MainTab = Window:CreateTab("Combate & Visual", 4483362458)
+
+MainTab:CreateSection("Aimbot (Cabeça)")
+MainTab:CreateToggle({ Name = "Ativar Aimbot", CurrentValue = false, Callback = function(v) AimbotEnabled = v end })
+MainTab:CreateToggle({ Name = "Wall Check", CurrentValue = true, Callback = function(v) WallCheck = v end })
+MainTab:CreateSlider({ Name = "Raio do FOV", Range = {30, 500}, Increment = 10, Suffix = "px", CurrentValue = 100, Callback = function(v) FOVRadius = v end })
+
+MainTab:CreateSection("Visual (ESP Completo)")
+MainTab:CreateToggle({ Name = "Ativar Visuals", CurrentValue = false, Callback = function(v) ESPEnabled = v end })
+MainTab:CreateColorPicker({ Name = "Cor dos Inimigos", Color = Color3.fromRGB(255, 0, 0), Callback = function(v) ESPColor = v end })
+
+Rayfield:Notify({ Title = "Xenon Ativado", Content = "Sistema de Box e Tracer pronto!", Duration = 3 })
